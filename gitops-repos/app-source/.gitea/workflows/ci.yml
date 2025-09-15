@@ -1,0 +1,87 @@
+name: Rust App CI/CD Pipeline
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+
+jobs:
+  build-and-test:
+    runs-on: [runner]   # ✅ use your self-hosted Gitea runner
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v3
+
+    - name: Set up Rust
+      uses: actions-rs/toolchain@v1
+      with:
+        toolchain: stable
+        components: rustfmt,  clippy 
+
+    - name: Cache cargo registry
+      uses: actions/cache@v3 
+      with:
+        path: ~/.cargo/registry
+        key: ${{ runner.os }}-cargo-registry-${{ hashFiles('**/Cargo.lock') }}
+
+    - name: Cache cargo index
+      uses: actions/cache@v3
+      with:
+        path: ~/.cargo/git
+        key: ${{ runner.os }}-cargo-index-${{ hashFiles('**/Cargo.lock') }}
+
+    - name: Cache cargo build
+      uses: actions/cache@v3
+      with:
+        path: target
+        key: ${{ runner.os }}-cargo-build-target-${{ hashFiles('**/Cargo.lock') }}
+
+    - name: Install dependencies 
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y build-essential libpq-dev pkg-config gcc
+
+    - name: Run tests
+      run: cargo test
+      env:
+        DATABASE_URL: postgresql://app:todolist123@postgres:5432/todolist
+
+    - name: Run clippy
+      run: cargo clippy --all-targets --all-features -- -D warnings
+
+    - name: Check formatting
+      run: cargo fmt --all -- --check
+
+    - name: Build application 
+      run: cargo build --release
+
+    - name: Setup Docker
+      run: |
+        sudo usermod -aG docker $USER
+        sudo systemctl start docker
+        sudo chmod 666 /var/run/docker.sock
+
+    - name: Build Docker image
+      run: |
+        docker build -t 10.216.55.59:30500/todolist-api:${{ github.sha }} .
+        docker tag 10.216.55.59:30500/todolist-api:${{ github.sha }} 10.216.55.59:30500/todolist-api:latest
+
+    - name: Push to registry
+      run: |
+        docker push 10.216.55.59:30500/todolist-api:${{ github.sha }}
+        docker push 10.216.55.59:30500/todolist-api:latest
+
+    - name: Update deployment manifest
+      run: |
+        sed -i "s|image: 10.216.55.59:30500/todolist-api:.*|image: 10.216.55.59:30500/todolist-api:${{ github.sha }}|g" kubernetes/deployment.yml
+
+    - name: Commit and push changes
+      env:
+        GITEA_TOKEN: ${{ secrets.GITEA_TOKEN }}
+      run: |
+        git config --local user.email "gitea@local"
+        git config --local user.name "Gitea Actions"
+        git add kubernetes/deployment.yml
+        git commit -m "Update image tag to ${{ github.sha }}" || exit 0
+        git push https://UsherTchankoumi:${GITEA_TOKEN}@10.216.55.59/ushertchankoumi/app-source.git HEAD:master

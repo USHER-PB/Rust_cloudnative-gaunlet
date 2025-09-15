@@ -1,0 +1,33 @@
+# ArgoCD ConfigMap
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: argocd-cm
+  namespace: argocd
+  labels:
+    app.kubernetes.io/name: argocd-cm
+    app.kubernetes.io/part-of: argocd
+data:
+  # ArgoCD server configuration
+  url: http://argocd.local
+  application.instanceLabelKey: argocd.argoproj.io/instance
+  server.rbac.log.enforce.enable: "true"
+  server.insecure: "true"
+  # Repository configuration
+  repositories: |
+    - type: git
+      url: http://gitea.local/ushertchankoumi/infra.git
+    - type: git
+      url: http://gitea.local/ushertchankoumi/app-source.git
+  # OIDC configuration (disabled for offline mode)
+  oidc.config: ""
+  # Resource exclusions
+  resource.exclusions: |
+    - apiGroups:
+      - cilium.io
+      kinds:
+      - CiliumIdentity
+      clusters:
+      - "*"
+  # Resource inclusions
+  resource.inclusions: ""

@@ -1,0 +1,42 @@
+# ServiceAccount for GitOps sync
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: gitops-sync
+  namespace: argocd
+
+---
+# ClusterRole for GitOps sync
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: gitops-sync
+rules:
+- apiGroups: [""]
+  resources: ["*"]
+  verbs: ["*"]
+- apiGroups: ["apps"]
+  resources: ["*"]
+  verbs: ["*"]
+- apiGroups: ["networking.k8s.io"]
+  resources: ["*"]
+  verbs: ["*"]
+- apiGroups: ["argoproj.io"]
+  resources: ["*"]
+  verbs: ["*"]
+
+---
+# ClusterRoleBinding for GitOps sync
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: gitops-sync
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: gitops-sync
+subjects:
+- kind: ServiceAccount
+  name: gitops-sync
+  namespace: argocd
+

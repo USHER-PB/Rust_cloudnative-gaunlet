@@ -1,0 +1,21 @@
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: todolist-api-db-cluster
+  namespace: todolist-api
+spec:
+  instances: 1
+  imageName: 10.216.55.59:30500/postgres:16-uid2626
+  enableSuperuserAccess: false
+  bootstrap:
+    initdb:
+      database: todolist
+      owner: app
+      secret:
+        name: todolist-api-db-app-user
+  storage:
+    size: 1Gi
+  monitoring:
+    enablePodMonitor: false
+
+

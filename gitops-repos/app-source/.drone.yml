@@ -1,0 +1,78 @@
+kind: pipeline
+type: docker
+name: rust-app-ci
+
+steps:
+- name: test
+  image: rust:1.82-slim
+  commands:
+  - apt-get update && apt-get install -y libpq-dev pkg-config
+  - cargo test
+  environment:
+    DATABASE_URL: postgres://test:test@localhost:5432/test
+
+- name: clippy
+  image: rust:1.82-slim
+  commands:
+  - apt-get update && apt-get install -y libpq-dev pkg-config
+  - cargo clippy --all-targets --all-features -- -D warnings
+
+- name: fmt
+  image: rust:1.82-slim
+  commands:
+  - cargo fmt --all -- --check
+
+- name: build
+  image: rust:1.82-slim
+  commands:
+  - apt-get update && apt-get install -y libpq-dev pkg-config
+  - cargo build --release
+
+- name: docker-build
+  image: docker:20.10.16
+  commands:
+  - docker build -t 10.216.55.59:5000/todolist-api:${DRONE_COMMIT_SHA} .
+  - docker tag 10.216.55.59:5000/todolist-api:${DRONE_COMMIT_SHA} 10.216.55.59:5000/todolist-api:latest
+  volumes:
+  - name: docker-sock
+    path: /var/run/docker.sock
+
+- name: docker-push
+  image: docker:20.10.16
+  commands:
+  - docker push 10.216.55.59:5000/todolist-api:${DRONE_COMMIT_SHA}
+  - docker push 10.216.55.59:5000/todolist-api:latest
+  volumes:
+  - name: docker-sock
+    path: /var/run/docker.sock
+  when:
+    branch: [main, master]
+
+- name: update-deployment
+  image: alpine/git:latest
+  commands:
+  - git config --global user.email "drone@local"
+  - git config --global user.name "Drone CI"
+  - sed -i "s|image: 10.216.55.59:5000/todolist[_-]api:.*|image: 10.216.55.59:5000/todolist-api:${DRONE_COMMIT_SHA}|g" kubernetes/deployment.yml
+  - git add kubernetes/deployment.yml
+  - git commit -m "Update image tag to ${DRONE_COMMIT_SHA}" || exit 0
+  - git push
+  when:
+    branch: [main, master]
+
+volumes:
+- name: docker-sock
+  host:
+    path: /var/run/docker.sock
+
+trigger:
+  branch: [main, master]
+
+
+
+
+
+
+
+
+

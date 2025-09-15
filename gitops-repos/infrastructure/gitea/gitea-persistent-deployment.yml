@@ -1,0 +1,95 @@
+---
+# PersistentVolume - Creates actual storage on the node
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: gitea-pv
+  namespace: gitea
+spec:
+  capacity:
+    storage: 10Gi  # 10GB storage for repositories
+  accessModes:
+    - ReadWriteOnce  # Single node can mount for read-write
+  persistentVolumeReclaimPolicy: Retain  # Keep data even if PVC is deleted
+  storageClassName: local-path
+  hostPath:
+    path: /var/lib/gitea-data  # Actual path on VM where data is stored
+    type: DirectoryOrCreate
+
+---
+# PersistentVolumeClaim - Requests storage from the PV
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: gitea-pvc
+  namespace: gitea
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: local-path
+  resources:
+    requests:
+      storage: 10Gi  # Request 10GB storage
+
+---
+# Updated Gitea Deployment with Persistent Storage
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gitea
+  namespace: gitea
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: gitea
+  template:
+    metadata:
+      labels:
+        app: gitea
+    spec:
+      containers:
+      - name: gitea
+        image: 10.216.55.59:5000/gitea:1.22.0
+        ports:
+        - containerPort: 3000
+        - containerPort: 22
+        env:
+        - name: GITEA__database__DB_TYPE
+          value: "sqlite3"
+        - name: GITEA__database__PATH
+          value: "/data/gitea/gitea.db"
+        - name: GITEA__repository__ROOT
+          value: "/data/git/repositories"
+        volumeMounts:
+        - name: gitea-storage
+          mountPath: /data  # Mount persistent storage to /data
+        resources:
+          requests:
+            memory: "256Mi"
+            cpu: "100m"
+          limits:
+            memory: "512Mi"
+            cpu: "500m"
+      volumes:
+      - name: gitea-storage
+        persistentVolumeClaim:
+          claimName: gitea-pvc  # Use the PVC we created above
+
+---
+# Service remains the same
+apiVersion: v1
+kind: Service
+metadata:
+  name: gitea
+  namespace: gitea
+spec:
+  ports:
+  - port: 80
+    targetPort: 3000
+    name: http
+  - port: 22
+    targetPort: 22
+    name: ssh
+  selector:
+    app: gitea

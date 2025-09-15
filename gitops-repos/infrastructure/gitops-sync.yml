@@ -1,0 +1,52 @@
+# ArgoCD Configuration for GitOps Sync
+# This configures ArgoCD to automatically sync repositories
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: argocd-cmd-params-cm
+  namespace: argocd
+  labels:
+    app.kubernetes.io/name: argocd-cmd-params-cm
+    app.kubernetes.io/part-of: argocd
+data:
+  # Enable automatic refresh of applications
+  application.instanceLabelKey: argocd.argoproj.io/instance
+  # Set refresh interval to 3 minutes (180 seconds)
+  timeout.reconciliation: "180s"
+  # Enable repository refresh
+  repo.server: "true"
+---
+# ArgoCD Repository Configuration
+apiVersion: v1
+kind: Secret
+metadata:
+  name: gitea-repo-secret
+  namespace: argocd
+  labels:
+    argocd.argoproj.io/secret-type: repository
+type: Opaque
+stringData:
+  type: git
+  url: http://gitea.local/ushertchankoumi
+  # For public repos, no credentials needed
+  # For private repos, add username/password or token
+---
+# ArgoCD Application Refresh Policy
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: todolist-project
+  namespace: argocd
+spec:
+  description: Todolist Application Project
+  sourceRepos:
+  - 'http://gitea.local/ushertchankoumi/*'
+  destinations:
+  - namespace: '*'
+    server: https://kubernetes.default.svc
+  clusterResourceWhitelist:
+  - group: '*'
+    kind: '*'
+  namespaceResourceWhitelist:
+  - group: '*'
+    kind: '*'
