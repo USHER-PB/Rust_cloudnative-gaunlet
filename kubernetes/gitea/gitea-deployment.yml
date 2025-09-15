@@ -1,0 +1,53 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gitea
+  namespace: gitea
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: gitea
+  template:
+    metadata:
+      labels:
+        app: gitea
+    spec:
+      containers:
+      - name: gitea
+        image: 10.216.55.59:30500/gitea:1.22.0
+        ports:
+        - containerPort: 3000
+        - containerPort: 22
+        env:
+        - name: GITEA__server__ROOT_URL
+          value: "http://gitea.local/"
+        - name: GITEA__server__DOMAIN
+          value: "gitea.local"
+        volumeMounts:
+        - name: gitea-data
+          mountPath: /data
+        resources:
+          requests:
+            memory: "256Mi"
+            cpu: "100m"
+          limits:
+            memory: "512Mi"
+            cpu: "500m"
+      volumes:
+      - name: gitea-data
+        persistentVolumeClaim:
+          claimName: gitea-pvc
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gitea
+  namespace: gitea
+spec:
+  ports:
+  - port: 80
+    targetPort: 3000
+  selector:
+    app: gitea
+

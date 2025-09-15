@@ -1,0 +1,135 @@
+---
+# PersistentVolume - Creates actual storage on the node
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: gitea-pv
+  namespace: gitea
+spec:
+  capacity:
+    storage: 10Gi  # 10GB storage for repositories
+  accessModes:
+    - ReadWriteOnce  # Single node can mount for read-write
+  persistentVolumeReclaimPolicy: Retain  # Keep data even if PVC is deleted
+  storageClassName: local-path
+  hostPath:
+    path: /var/lib/gitea-data  # Actual path on VM where data is stored
+    type: DirectoryOrCreate
+
+---
+# PersistentVolumeClaim - Requests storage from the PV
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: gitea-pvc
+  namespace: gitea
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: local-path
+  resources:
+    requests:
+      storage: 10Gi  # Request 10GB storage
+
+---
+# Updated Gitea Deployment with Persistent Storage and Proper Permissions
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gitea
+  namespace: gitea
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: gitea
+  template:
+    metadata:
+      labels:
+        app: gitea
+    spec:
+      # Security context for the pod
+      securityContext:
+        fsGroup: 1000  # Gitea group ID
+        runAsUser: 1000  # Gitea user ID
+        runAsGroup: 1000
+        fsGroupChangePolicy: "OnRootMismatch"
+      
+      # Init container to set up proper permissions
+      initContainers:
+      - name: init-permissions
+        image: busybox:1.35
+        command: ['sh', '-c']
+        args:
+        - |
+          echo "Setting up Gitea data directories and permissions..."
+          mkdir -p /data/gitea /data/git /data/git/repositories /data/git/.ssh
+          chown -R 1000:1000 /data
+          chmod -R 755 /data
+          chmod 700 /data/git/.ssh
+          echo "Permissions setup complete!"
+        volumeMounts:
+        - name: gitea-storage
+          mountPath: /data
+        securityContext:
+          runAsUser: 0  # Run as root to set permissions
+      
+      containers:
+      - name: gitea
+        image: 10.216.55.59:5000/gitea:1.22.0
+        ports:
+        - containerPort: 3000
+        - containerPort: 22
+        env:
+        - name: GITEA__database__DB_TYPE
+          value: "sqlite3"
+        - name: GITEA__database__PATH
+          value: "/data/gitea/gitea.db"
+        - name: GITEA__repository__ROOT
+          value: "/data/git/repositories"
+        - name: GITEA__server__ROOT_URL
+          value: "http://gitea.local/"
+        - name: GITEA__server__DOMAIN
+          value: "gitea.local"
+        - name: USER_UID
+          value: "1000"
+        - name: USER_GID
+          value: "1000"
+        volumeMounts:
+        - name: gitea-storage
+          mountPath: /data  # Mount persistent storage to /data
+        resources:
+          requests:
+            memory: "256Mi"
+            cpu: "100m"
+          limits:
+            memory: "512Mi"
+            cpu: "500m"
+        # Security context for the container
+        securityContext:
+          runAsUser: 1000
+          runAsGroup: 1000
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: false
+      volumes:
+      - name: gitea-storage
+        persistentVolumeClaim:
+          claimName: gitea-pvc  # Use the PVC we created above
+
+---
+# Service remains the same
+apiVersion: v1
+kind: Service
+metadata:
+  name: gitea
+  namespace: gitea
+spec:
+  ports:
+  - port: 80
+    targetPort: 3000
+    name: http
+  - port: 22
+    targetPort: 22
+    name: ssh
+  selector:
+    app: gitea
